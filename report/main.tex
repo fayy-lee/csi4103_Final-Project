@@ -48,8 +48,7 @@
     \textit{Professor: Andrej Bogdanov}
 }
 
-\date{December 2026\\[2pt]\small Preliminary draft -- to be updated with
-feedback from the in-class presentation}
+\date{December 18, 2026}
 
 \begin{document}
 
@@ -172,10 +171,10 @@ given the true number of clusters $k$, so we measure how well each method
     fixed random sample of at most 2{,}000 points.
 \end{itemize}
 
-All data are generated with a fixed seed (42), and a shared harness
-(\texttt{run\_experiment} in \texttt{common.py}) returns runtime,
-Silhouette and ARI for any (dataset, algorithm) pair so every experiment
-measures the same way.
+Except where noted, data are generated with a fixed seed (42), and a shared
+harness (\texttt{run\_experiment} in \texttt{common.py}) returns runtime,
+Silhouette and ARI for every (dataset, algorithm) pair. This keeps the
+evaluation procedure consistent across experiments.
 
 \subsection{Three Experiments}
 
@@ -485,19 +484,18 @@ fails; measure memory directly and try hierarchical clustering above
     conclusion), README and \texttt{results/} organization.
 \end{itemize}
 
-\noindent\textit{[Group: please confirm or edit this section before submission.]}
-
 % ==================================================
 \section*{Use of Generative AI}
 % ==================================================
 
 An AI coding assistant (Anthropic's Claude, via Claude Code) was used to
 implement the separation experiment and its oracle baseline, to generate the
-report tables from the result files, and to draft this report and the
-presentation slides from the experimental results. All numbers in this
-document are read directly from the result CSVs produced by the code in this
-repository. \textit{[Group: describe how the draft was reviewed and what was
-rewritten before submission, as the course requires.]}
+report tables from the result files, and to draft portions of this report and
+the presentation slides from the experimental results. Group members reviewed
+and revised the generated material, checked the interpretation of the findings,
+and are responsible for the report's claims. All numerical results in this
+document come from the result CSVs produced by the experiment code in this
+repository.
 
 \bibliographystyle{plain}
 \bibliography{references}
