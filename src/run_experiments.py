@@ -14,7 +14,7 @@ Experiments:
        - Varying-Size Blobs
 
     2. Dataset size:
-       - 500, 1,000, 2,500, 5,000, 10,000, 20,000 samples
+       - 500 to 40,000 samples (see SIZE_VALUES)
 
 Evaluates:
     - Runtime
@@ -45,11 +45,18 @@ N_REPEATS = 5
 RANDOM_STATE = 42
 
 # Dataset size experiment
-SIZE_VALUES = [500, 1000, 2500, 5000, 10000, 20000]
+SIZE_VALUES = [500, 1000, 2500, 5000, 10000, 20000, 40000]
 SIZE_REPEATS = 5
 
-# Maximum size for hierarchical clustering
-HIERARCHICAL_MAX_N = 5000
+# Hierarchical fits at 20,000+ points take tens of seconds each, so they get
+# fewer repeats (the median of 3 is still robust to one slow outlier).
+LARGE_N = 20000
+LARGE_HIERARCHICAL_REPEATS = 3
+
+# Maximum size for hierarchical clustering. Ward and Average build the full
+# condensed distance matrix (n(n-1)/2 float64 = 6.4 GB at 40,000 points);
+# larger sizes were not attempted.
+HIERARCHICAL_MAX_N = 40000
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = PROJECT_ROOT / "results" / "tables"
@@ -196,8 +203,12 @@ def run_size_experiment():
             silhouette_scores = []
             ari_scores = []
 
+            repeats = SIZE_REPEATS
+            if algorithm_key != "kmeans" and n >= LARGE_N:
+                repeats = LARGE_HIERARCHICAL_REPEATS
+
             # Repeat experiment.
-            for _ in range(SIZE_REPEATS):
+            for _ in range(repeats):
 
                 metrics = run_experiment(
                     dataset,

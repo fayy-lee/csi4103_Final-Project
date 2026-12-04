@@ -100,66 +100,59 @@ def table_shape():
     write("shape.tex", lines)
 
 
+def fmt_mb(x):
+    if pd.isna(x):
+        return "--"
+    return f"{x:,.0f}" if x >= 100 else f"{x:.1f}"
+
+
 def table_size():
     d = pd.read_csv(TABLES / "dataset_size_results.csv")
+    m = pd.read_csv(TABLES / "dataset_size_memory.csv")
     sizes = sorted(d["n_samples"].unique())
 
-    # Runtime
-    lines = [
-        r"\begin{tabular}{rrrrr}",
-        r"\toprule",
-        r"\textbf{Samples} & " + " & ".join(
-            r"\textbf{" + SHORT[a] + "}" for a in ORDER) + r" \\",
-        r"\midrule",
-    ]
-    for n in sizes:
-        g = d[d.n_samples == n].set_index("algorithm")
-        vals = [g.runtime_seconds.get(a, np.nan) for a in ORDER]
-        cells = bold_best(vals, nd=3, higher=False)
-        lines.append(f"{n:,} & " + " & ".join(cells) + r" \\")
-    lines += [r"\bottomrule", r"\end{tabular}"]
-    write("size_runtime.tex", lines)
-
-    # Quality: identical across algorithms in this experiment; verify it.
-    lines = [
-        r"\begin{tabular}{rrr}",
-        r"\toprule",
-        r"\textbf{Samples} & \textbf{ARI (all methods)} & "
-        r"\textbf{Silhouette (all methods)} \\",
-        r"\midrule",
-    ]
+    # Quality is identical for every method at every size; verify, then
+    # the report states it in one sentence instead of a table.
     for n in sizes:
         g = d[d.n_samples == n]
         assert g["ari"].round(4).nunique() == 1, f"ARI differs at n={n}"
         assert g["silhouette_score"].round(3).nunique() == 1, (
             f"Silhouette differs at n={n}"
         )
-        lines.append(
-            f"{n:,} & {g['ari'].iloc[0]:.3f} & "
-            f"{g['silhouette_score'].iloc[0]:.3f} \\\\"
-        )
-    lines += [r"\bottomrule", r"\end{tabular}"]
-    write("size_quality.tex", lines)
 
-    # Empirical scaling exponent (slope of log runtime vs. log n).
+    def slope(df, col, algorithm, min_n):
+        g = df[(df.algorithm == algorithm) & (df.n_samples >= min_n)]
+        return np.polyfit(np.log(g.n_samples), np.log(g[col]), 1)[0]
+
     lines = [
-        r"\begin{tabular}{lcr}",
+        r"\begin{tabular}{rrrrrrrrr}",
         r"\toprule",
-        r"\textbf{Method} & \textbf{Range of $n$} & "
-        r"\textbf{Fitted exponent} \\",
+        r"& \multicolumn{4}{c}{\textbf{Runtime (s)}} & "
+        r"\multicolumn{4}{c}{\textbf{Extra peak memory (MB)}} \\",
+        r"\cmidrule(lr){2-5}\cmidrule(lr){6-9}",
+        r"\textbf{$n$} & " + " & ".join(SHORT[a] for a in ORDER) + " & "
+        + " & ".join(SHORT[a] for a in ORDER) + r" \\",
         r"\midrule",
     ]
-    for a in ORDER:
-        g = d[d.algorithm == a].sort_values("n_samples")
-        if a != "K-Means":
-            g = g[g.n_samples >= 1000]
-        slope = np.polyfit(
-            np.log(g.n_samples), np.log(g.runtime_seconds), 1
-        )[0]
-        lo, hi = g.n_samples.min(), g.n_samples.max()
-        lines.append(f"{SHORT[a]} & {lo:,}--{hi:,} & {fmt(slope, 2)} \\\\")
+    for n in sizes:
+        rt = d[d.n_samples == n].set_index("algorithm").runtime_seconds
+        mem = m[m.n_samples == n].set_index("algorithm").peak_extra_mb
+        times = bold_best([rt.get(a, np.nan) for a in ORDER], nd=3,
+                          higher=False)
+        times = [t if t != "0.000" else "<0.001" for t in times]
+        mems = [fmt_mb(mem.get(a, np.nan)) for a in ORDER]
+        lines.append(f"{n:,} & " + " & ".join(times + mems) + r" \\")
+    lines.append(r"\midrule")
+    # Fitted log-log slope (n >= 1000 for hierarchical, all n for K-Means;
+    # memory from n >= 2500 where it is above the measurement floor).
+    rt_slopes = [
+        fmt(slope(d, "runtime_seconds", a, 500 if a == "K-Means" else 1000), 2)
+        for a in ORDER
+    ]
+    mem_slopes = [fmt(slope(m, "peak_extra_mb", a, 2500), 2) for a in ORDER]
+    lines.append(r"Slope & " + " & ".join(rt_slopes + mem_slopes) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}"]
-    write("size_exponents.tex", lines)
+    write("size_combined.tex", lines)
 
 
 def table_separation():

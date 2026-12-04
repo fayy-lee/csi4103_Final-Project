@@ -3,7 +3,7 @@
 % --------------------------------------------------
 % Packages
 % --------------------------------------------------
-\usepackage[margin=1in]{geometry}
+\usepackage[margin=0.9in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{graphicx}
 \usepackage{float}
@@ -11,11 +11,11 @@
 \usepackage{array}
 \usepackage{amsmath}
 \usepackage{hyperref}
-\usepackage{subcaption}
 \usepackage{xcolor}
 \usepackage{setspace}
 \usepackage{enumitem}
 \usepackage{caption}
+\usepackage{titlesec}
 
 \hypersetup{
     colorlinks=true,
@@ -24,10 +24,17 @@
     urlcolor=blue!60!black
 }
 
-\captionsetup{font=small,labelfont=bf}
-\setstretch{1.08}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setstretch{1.02}
 \setlength{\emergencystretch}{3em}
-\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{2pt}
+\setlist{itemsep=1pt,topsep=2pt,parsep=0pt}
+\titlespacing*{\section}{0pt}{9pt}{4pt}
+\titlespacing*{\subsection}{0pt}{7pt}{3pt}
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.1}\renewcommand{\floatpagefraction}{0.75}
+\setlength{\textfloatsep}{8pt}
+\setlength{\intextsep}{6pt}
 
 % Tables are generated from results/tables/*.csv by src/make_report_tables.py
 \newcommand{\gentable}[2][\linewidth]{%
@@ -43,113 +50,76 @@
 }
 
 \author{
-    Iaroslav Volkov \quad Elizabeth Lam \quad Fay Lee \\[4pt]
+    Iaroslav Volkov \quad Elizabeth Lam \quad Fay Lee \\[2pt]
     \textit{CSI 4103 -- Great Algorithms, University of Ottawa} \\
     \textit{Professor: Andrej Bogdanov}
 }
 
-\date{December 2026\\[2pt]\small Preliminary draft -- to be updated with
-feedback from the in-class presentation}
+\date{December 2026}
 
 \begin{document}
 
 \maketitle
+\vspace{-1.2em}
 
 \begin{abstract}
 \noindent
 Clustering algorithms make different assumptions about the data, and those
 assumptions decide both how fast they run and whether they find the right
 groups. We compare K-Means with agglomerative hierarchical clustering
-(Ward, Average and Single linkage) on synthetic data where the true
-clusters are known, and we vary three things one at a time: dataset size,
-cluster shape, and cluster separation. Quality is measured with the Adjusted
-Rand Index (ARI) and the Silhouette Score, and cost with wall-clock
-runtime. We find that (i)~K-Means' runtime stays essentially flat from 500
-to 20{,}000 points while hierarchical clustering grows roughly
-quadratically ($\approx n^{1.9}$--$n^{2.1}$) and needs a full pairwise
-distance matrix, but hierarchical clustering is actually faster below about
-1{,}000 points; (ii)~Single linkage is the only method that recovers
-non-convex shapes (ARI $=1$ on two moons and concentric circles, versus
-$\le 0.36$ for the others); and (iii)~as clusters begin to overlap,
-Single linkage fails first (already at centre-distance$/\sigma\approx 6$),
-then Average and Ward, while K-Means tracks the best score any method could
-achieve. We also show that the Silhouette Score can strongly disagree with
-ARI, rewarding degenerate clusterings. No algorithm wins everywhere; the
-right choice depends on the shape, overlap and size of the data.
+(Ward, Average and Single linkage) on synthetic data with known clusters,
+varying dataset size, cluster shape and cluster separation one at a time.
+Quality is measured with the Adjusted Rand Index (ARI) and the Silhouette
+Score; cost with wall-clock runtime and measured peak memory. We find that
+(i)~up to 40{,}000 points all methods are perfect on well-separated blobs, but
+Ward and Average take 180--210\,s and 12\,GB where K-Means takes 0.27\,s and
+4\,MB; Single linkage needs only $O(n)$ memory but is still quadratic in
+time (15\,s); (ii)~K-Means' runtime looks flat up to 20{,}000 points because a
+fixed $\approx$0.1\,s multithreading cost and only two Lloyd iterations hide
+its linear growth, which appears above $\approx$40{,}000 points and continues to
+1{,}000{,}000; (iii)~only Single linkage recovers non-convex shapes
+(ARI $=1$ versus $\le 0.36$), yet it fails first, and abruptly, as clusters
+begin to overlap, while K-Means tracks the best score any method could
+achieve; and (iv)~the Silhouette Score can strongly disagree with ARI.
+No algorithm wins everywhere.
 \end{abstract}
 
 % ==================================================
 \section{Introduction}
 % ==================================================
 
-Clustering partitions unlabeled points into groups of similar points. It is
-a basic unsupervised-learning task, but there is no single correct notion of
-``similar'', so each algorithm builds in an assumption. Two of the most widely
-used families are:
+Clustering partitions unlabeled points into groups of similar points. There is
+no single correct notion of ``similar'', so each algorithm builds in an
+assumption. Two of the most widely used families are:
 
 \begin{itemize}
     \item \textbf{K-Means} \cite{macqueen1967,lloyd1982} alternates between
-    assigning every point to its nearest centroid and moving each centroid to
-    the mean of its points, minimizing the within-cluster sum of squares
-    $J=\sum_{i=1}^{k}\sum_{x\in C_i}\|x-\mu_i\|^2$. Each iteration costs
-    $O(nkd)$, so it is cheap, but it implicitly assumes compact, roughly
+    assigning each point to its nearest centroid and moving each centroid to
+    the mean of its points, minimizing $J=\sum_{i=1}^{k}\sum_{x\in C_i}\|x-\mu_i\|^2$.
+    One iteration costs $O(nkd)$, but the method assumes compact, roughly
     spherical clusters of similar size.
     \item \textbf{Agglomerative hierarchical clustering} starts with every
-    point as its own cluster and repeatedly merges the two closest clusters
-    until $k$ remain. ``Closest'' depends on the \emph{linkage}: \textbf{Ward}
-    \cite{ward1963} merges the pair that least increases total within-cluster
+    point as its own cluster and repeatedly merges the two closest until $k$
+    remain. The \emph{linkage} defines ``closest'': \textbf{Ward}
+    \cite{ward1963} merges the pair that least increases within-cluster
     variance; \textbf{Single} \cite{sneath1957} uses the minimum distance
-    between members; \textbf{Average} \cite{sokal1958} uses the mean pairwise
-    distance. Standard implementations need the pairwise distance matrix, i.e.\
-    $\Theta(n^2)$ memory and roughly $O(n^2)$ or worse time
+    between members; \textbf{Average} \cite{sokal1958} the mean pairwise
+    distance. Generic implementations work on the pairwise distance matrix
+    ($\Theta(n^2)$ memory) and need roughly $O(n^2)$ time or more
     \cite{muellner2011}.
 \end{itemize}
 
-Because their assumptions differ, the two families should fail in different
-places. This project maps out where.
-
-\subsection{Research Questions and Hypotheses}
-
-We ask how three properties of the data affect the algorithms:
-\textbf{dataset size}, \textbf{cluster shape}, and \textbf{cluster
-separation}. Our hypotheses, stated before running the experiments, were:
-
-\begin{enumerate}[label=\textbf{H\arabic*.}]
-    \item K-Means is more computationally efficient on large datasets with
-    well-separated, approximately spherical clusters.
-    \item Hierarchical clustering recovers irregularly shaped (non-convex)
-    clusters better than K-Means, depending on the linkage.
-    \item Hierarchical clustering's time and memory requirements limit its
-    scalability as the dataset grows.
-\end{enumerate}
-
-\subsection{Summary of Findings}
-
-\begin{itemize}
-    \item \textbf{Size (H1, H3: supported, with a caveat).} At 5{,}000 points
-    K-Means takes 0.13\,s versus 0.70\,s (Ward) and 0.80\,s (Average);
-    hierarchical runtime fits $n^{1.9}$--$n^{2.1}$ while K-Means is flat.
-    The caveat: below $\approx$1{,}000 points the hierarchical methods are
-    several times \emph{faster}, because K-Means pays a fixed cost for its 10
-    restarts (Section~\ref{sec:size}).
-    \item \textbf{Shape (H2: supported for Single linkage only).} Single
-    linkage gets ARI\,=\,1 on two moons and concentric circles; K-Means, Ward
-    and Average score between $-0.001$ and $0.36$ (Section~\ref{sec:shape}).
-    \item \textbf{Separation (new).} As clusters overlap, Single linkage breaks
-    first, then Average, then Ward; K-Means stays at the oracle ceiling
-    throughout. Single linkage's failure is caused by outliers, not by overlap
-    (Section~\ref{sec:separation}).
-    \item \textbf{Metrics disagree.} Silhouette ranks K-Means above Single
-    linkage on the shape data, where Single linkage is perfect, and ranks
-    Single linkage \emph{highest} on heavily overlapping data, where it
-    returns one giant cluster plus two lone points (Section~\ref{sec:discussion}).
-\end{itemize}
+We study how \textbf{dataset size}, \textbf{cluster shape} and
+\textbf{cluster separation} affect them. Our hypotheses, stated before running
+the experiments, were: \textbf{H1}~K-Means is more computationally efficient
+on large datasets with well-separated, roughly spherical clusters;
+\textbf{H2}~hierarchical clustering recovers irregular (non-convex) clusters
+better than K-Means, depending on the linkage; \textbf{H3}~hierarchical
+clustering's time and memory requirements limit its scalability.
 
 % ==================================================
 \section{Experimental Methodology}
 % ==================================================
-
-\subsection{Algorithms and Metrics}
 
 We use scikit-learn \cite{pedregosa2011} (with NumPy \cite{harris2020} and
 SciPy \cite{virtanen2020}). K-Means uses Lloyd's algorithm with k-means++
@@ -157,64 +127,46 @@ seeding \cite{arthur2007}, \texttt{n\_init=10} restarts and at most 300
 iterations. Hierarchical clustering uses \texttt{AgglomerativeClustering}
 with Euclidean distance and Ward, Average or Single linkage. Every method is
 given the true number of clusters $k$, so we measure how well each method
-\emph{finds} the structure, not how well it \emph{guesses} $k$.
+\emph{finds} structure, not how well it guesses $k$. All data use a fixed seed
+(42) and one harness (\texttt{common.py}) measures every (dataset, algorithm)
+pair the same way. Metrics:
 
 \begin{itemize}
-    \item \textbf{Runtime:} wall-clock time of the fit
-    (\texttt{perf\_counter}); the median of 5 runs in the size experiment.
-    \item \textbf{Adjusted Rand Index (ARI)} \cite{hubert1985}: agreement
-    between predicted and true labels, corrected for chance. 1 is perfect and
-    0 is what random labels give. It uses the ground truth.
-    \item \textbf{Silhouette Score} \cite{rousseeuw1987}: for each point,
-    how much closer it is to its own cluster than to the nearest other
-    cluster, averaged; in $[-1,1]$. It uses \emph{no} labels, so it measures
-    geometric compactness, not correctness. For speed it is computed on a
-    fixed random sample of at most 2{,}000 points.
+    \item \textbf{Runtime:} wall-clock time of the fit alone (the median of 5
+    runs; 3 for hierarchical fits at $n\ge20{,}000$, which take minutes).
+    \item \textbf{Peak memory:} extra peak working set of one fit in a fresh
+    process (after a tiny warm-up fit), measured with \texttt{psutil}.
+    \item \textbf{Adjusted Rand Index (ARI)} \cite{hubert1985}: agreement with
+    the true labels, corrected for chance; 1 is perfect, 0 is random.
+    \item \textbf{Silhouette Score} \cite{rousseeuw1987}: how much closer each
+    point is to its own cluster than to the next one, averaged; in $[-1,1]$. It
+    uses \emph{no} labels, so it measures compactness, not correctness
+    (computed on a fixed sample of at most 2{,}000 points).
 \end{itemize}
 
-All data are generated with a fixed seed (42), and a shared harness
-(\texttt{run\_experiment} in \texttt{common.py}) returns runtime,
-Silhouette and ARI for any (dataset, algorithm) pair so every experiment
-measures the same way.
+\paragraph{Experiment 1: dataset size.} Three Gaussian blobs ($\sigma=0.7$)
+with $n$ from 500 to 40{,}000 in seven steps (500, 1{,}000, 2{,}500, 5{,}000,
+10{,}000, 20{,}000, 40{,}000); all four methods run at every size. The largest hierarchical run needs a 6.4\,GB condensed
+distance matrix, so we stop at 40{,}000. To explain K-Means' timing we add a
+control experiment (Section~\ref{sec:kmeans}): K-Means from 30 to
+1{,}000{,}000 points with scikit-learn's default OpenMP thread pool and with
+the pool limited to one thread, plus the number of Lloyd iterations per
+restart.
 
-\subsection{Three Experiments}
+\paragraph{Experiment 2: cluster shape.} Blobs (baseline), anisotropic
+blobs (a mild shear of the baseline), two moons, concentric circles,
+overlapping blobs and varying-size blobs, $n=1000$ each.
 
-\paragraph{1. Dataset size.} Three Gaussian blobs ($\sigma=0.7$) with
-$n\in\{500,1000,2500,5000,10000,20000\}$. Hierarchical clustering is capped at
-$n=5000$: its condensed distance matrix already takes about 100\,MB there and
-would take about 400\,MB at 10{,}000 and 1.6\,GB at 20{,}000 (stored as 64-bit
-floats; arithmetic, not measured).
-
-\paragraph{2. Cluster shape.} Six generators (Figure~\ref{fig:datasets}):
-regular blobs (baseline), anisotropic blobs, two moons, concentric circles,
-overlapping blobs and varying-size blobs, each with $n=1000$.
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.82\textwidth]{../results/figures/dataset_overview.png}
-    \caption{The synthetic datasets of the characteristics experiment,
-    coloured by true label (anisotropic blobs are analysed in the shape
-    experiment).}
-    \label{fig:datasets}
-\end{figure}
-
-\paragraph{3. Cluster separation.} Three equal-size Gaussian clusters whose
-centres are the corners of an equilateral triangle with side $d=6$. The
-common standard deviation $\sigma$ is swept over
-$\{0.5,\allowbreak 0.75,\allowbreak 1,\allowbreak 1.25,\allowbreak 1.5,\allowbreak 2,\allowbreak 2.5,\allowbreak 3,\allowbreak 4,\allowbreak 5\}$, so the \emph{separation ratio}
-$d/\sigma$ falls from 12 (clearly separated) to 1.2 (heavily overlapping).
-Scaling the distance instead of $\sigma$ gives the same geometry, so one
-sweep covers both. Each level is repeated on 10 random datasets
-($n=1000$ each, seeds 42--51) and we report means and standard deviations.
-
-Because overlapping clusters cannot be separated perfectly by \emph{any}
-method, we add an \textbf{oracle} reference: assign each point to its nearest
-\emph{true} centre. For equal-size, equal-variance spherical Gaussians this is
-the Bayes-optimal rule, so its ARI is the highest score attainable at that
-overlap. We call an algorithm ``failed'' at the first level where its mean ARI
-drops below 0.9 (\emph{absolute}) or below $0.9\times$ the oracle's ARI
-(\emph{relative}); the relative rule separates ``the algorithm got worse'' from
-``the data are ambiguous''.
+\paragraph{Experiment 3: cluster separation.} Three equal Gaussian clusters
+whose centres form an equilateral triangle of side $d=6$; the common standard
+deviation $\sigma$ is swept over ten values from 0.5 to 5, so the
+\emph{separation ratio} $d/\sigma$ falls from 12 to 1.2. Each level uses 10
+datasets ($n=1000$, seeds 42--51); we report means. Because overlapping
+clusters cannot be separated perfectly by any method, we add an
+\textbf{oracle}: assign each point to its nearest \emph{true} centre, the
+Bayes-optimal rule for equal spherical Gaussians, so its ARI is the best
+attainable at that overlap. A method has ``failed'' when its mean ARI drops
+below 0.9, or below $0.9\times$ the oracle's (\emph{relative}).
 
 % ==================================================
 \section{Results}
@@ -223,162 +175,161 @@ drops below 0.9 (\emph{absolute}) or below $0.9\times$ the oracle's ARI
 \subsection{Dataset Size}
 \label{sec:size}
 
-Table~\ref{tab:size-runtime} and Figure~\ref{fig:runtime} show runtime. On
-well-separated blobs every method recovers the clusters perfectly at every
-size it was run on (Table~\ref{tab:size-quality}), so size affects only cost.
+On well-separated blobs every method is perfect at every size
+(ARI\,$=1$, Silhouette $0.886$--$0.891$ for all), so size affects only cost.
+Table~\ref{tab:size} and Figure~\ref{fig:size} show runtime and memory.
 
-\begin{table}[H]
+\begin{table}[!tbp]
 \centering
-\caption{Median runtime (seconds) by dataset size; fastest in bold.
-``--'': hierarchical methods not run above 5{,}000 points.}
-\label{tab:size-runtime}
-\gentable[0.62\linewidth]{size_runtime.tex}
+\caption{Median runtime and extra peak memory of the fit by dataset size
+(fastest in bold). The last row is the fitted slope of $\log$ cost against
+$\log n$ (hierarchical: $n\ge1000$; memory: $n\ge2500$).}
+\label{tab:size}
+\gentable[0.86\linewidth]{size_combined.tex}
 \end{table}
 
-\begin{figure}[H]
+\begin{figure}[!tbp]
     \centering
-    \includegraphics[width=0.78\textwidth]{../results/figures/runtime_vs_size.png}
-    \caption{Runtime versus $n$ (log--log). K-Means is flat; the hierarchical
-    curves are straight lines of slope close to 2 once $n\geq 1000$.}
-    \label{fig:runtime}
+    \includegraphics[width=\textwidth]{../results/figures/size_scaling_extended.png}
+    \caption{(a)~Runtime and (b)~memory against $n$ (log--log; Ward and Average
+    overlap in (b); memory below 0.5\,MB is drawn at 0.5). (c)~K-Means alone
+    out to $10^6$ points, with the default thread pool and with one thread;
+    the dotted line is the fit time at $n=30$.}
+    \label{fig:size}
 \end{figure}
 
-\begin{table}[H]
-\centering
-\caption{Quality by dataset size. The five-run medians are identical for all
-methods that were run.}
-\label{tab:size-quality}
-\gentable[0.6\linewidth]{size_quality.tex}
-\end{table}
+\paragraph{Hierarchical clustering.} Runtime grows faster than the
+quadratic that distance-matrix methods predict: the fitted slope is 2.4 for
+Ward and Average (1.99 for Single). At 40{,}000 points Ward takes 180\,s
+and Average 208\,s, 680--780$\times$ slower than K-Means (0.27\,s). We
+did not isolate why Ward and Average exceed slope 2; a plausible cause is that
+the 6.4\,GB matrix no longer fits in cache. Memory is where the linkages
+differ: Ward and Average use exactly $2\times$ the condensed matrix
+$n(n-1)/2\cdot 8$\,B (12.2\,GB at 40{,}000; slope 2.00), but Single linkage
+uses only a few MB (slope 0.95), because scikit-learn computes it from a
+minimum spanning tree without storing distances. Single is therefore the
+cheapest hierarchical method (14.5\,s at 40{,}000) yet still quadratic in
+time, so its limit is time, not memory.
 
-\begin{table}[H]
-\centering
-\caption{Fitted runtime exponent: slope of $\log(\text{runtime})$ against
-$\log n$. A slope of 2 means runtime $\propto n^2$.}
-\label{tab:exponents}
-\gentable[0.5\linewidth]{size_exponents.tex}
-\end{table}
+\paragraph{Crossover.} Below 1{,}000 points all hierarchical methods are
+faster than K-Means (Ward 0.03\,s versus 0.19\,s at $n=1000$) because K-Means
+pays a fixed cost for its 10 restarts and its thread pool. Ward and Average
+fall behind between 1{,}000 and 2{,}500 points, and Single between 2{,}500
+and 5{,}000.
 
-The fitted exponents (Table~\ref{tab:exponents}) are about 1.9--2.1 for all
-three linkages, matching the quadratic cost of working with all pairwise
-distances; K-Means' exponent is about zero. Its runtime does not grow over this
-range because the fixed cost of 10 restarts (and thread start-up) dominates
-the per-iteration work; the small non-monotonic wiggles in its column are
-timing noise. The crossover is between $n=1000$ and $n=2500$: below it Ward is
-3--15$\times$ \emph{faster} than K-Means, above it slower, reaching $5.3\times$
-slower at $n=5000$. Single linkage is the cheapest hierarchical method
-(0.24\,s at 5{,}000) but still grows quadratically.
+\subsection{Why Does K-Means' Runtime Not Rise at 20{,}000 Points?}
+\label{sec:kmeans}
 
-\subsection{Cluster Shape}
+K-Means is $O(nkd)$ per iteration, so cost should grow linearly in $n$, yet it
+is flat from $n=500$ to $20{,}000$ (Table~\ref{tab:size}; the small non-monotonic
+variations are noise-level and differ between our runs) and only starts to rise at 40{,}000. Figure~\ref{fig:size}(c)
+and the control experiment give three reasons.
+
+\begin{enumerate}[label=\textbf{\arabic*.}]
+    \item \textbf{There is very little work to do.} On well-separated blobs,
+    k-means++ seeding already places the centroids almost correctly: every
+    restart, at every size from 30 to $10^6$ points, converged in just
+    \textbf{2 Lloyd iterations}. The cost is about $10\times 2\times nkd$
+    operations, i.e.\ a few million for $n=20{,}000$.
+    \item \textbf{A fixed cost of about 0.1\,s hides it.} With scikit-learn's
+    default thread pool (12 logical cores here), fitting just 30 points takes
+    105\,ms, while the same fit on one thread takes 9\,ms. The $\approx$95\,ms
+    difference does not depend on $n$; it is consistent with the cost of
+    starting and synchronizing the OpenMP threads for the parallel regions of
+    each restart (we inferred this from the one-thread control and did not
+    profile it). With 12 threads the fit takes $\approx$0.08--0.13\,s for every
+    $n\le 20{,}000$.
+    \item \textbf{The real linear term is small.} With one thread, runtime is
+    $\approx 0.010 + 2.7\times10^{-6}\,n$ seconds (a linear fit to
+    $n\ge10^5$ reproduces the 9\,ms intercept above). The $n$-dependent term
+    reaches the 0.1\,s fixed cost only near $n\approx 35{,}000$. At
+    $n=20{,}000$ it is $\approx$0.05\,s, so doubling $n$ is invisible under a
+    0.1\,s floor.
+\end{enumerate}
+
+Above $\approx$40{,}000 points the linear term takes over: the default pool
+takes 0.18\,s at 40{,}000, 0.34\,s at $10^5$ and 2.5\,s at $10^6$ (slope 0.87
+above $10^5$). Below $\approx$40{,}000 points a single thread is actually
+\emph{faster} than the default pool (e.g.\ 0.045\,s versus 0.114\,s at
+$n=20{,}000$), and at $10^6$ points the 12-thread pool gives no speed-up over
+one thread (2.5\,s versus 2.7\,s). So the flat curve is an artefact of
+this implementation and of easy data, not a property of the algorithm. On
+harder data more Lloyd iterations would be needed and the rise would begin
+earlier. The comparison with hierarchical clustering is unaffected: at
+40{,}000 points Ward and Average are two to three orders of magnitude slower,
+and the gap widens with $n$.
+
+\subsection{Cluster Shape and Dataset Characteristics}
 \label{sec:shape}
 
-\begin{figure}[H]
+\begin{figure}[!tbp]
     \centering
-    \includegraphics[width=\textwidth]{../results/figures/cluster_shape_comparison.png}
-    \caption{True labels and the predictions of each method on four shapes
+    \includegraphics[width=0.7\textwidth]{../results/figures/cluster_shape_comparison.png}
+    \caption{True labels and each method's prediction on four shapes
     ($n=1000$).}
     \label{fig:shape}
 \end{figure}
 
-\begin{table}[H]
+\begin{table}[!tbp]
 \centering
-\caption{ARI and Silhouette on the shape datasets; best in bold.}
-\label{tab:shape}
-\gentable{shape.tex}
-\end{table}
-
-On the two convex datasets all methods are perfect. (Our ``anisotropic'' blobs
-are a mild shear of the baseline and remain well separated, so this case
-does not discriminate between methods; see Limitations.) On \textbf{two
-moons} and \textbf{concentric circles}, K-Means and Ward cut the plane with a
-straight boundary and score $\mathrm{ARI}\le 0.26$ and $\le 0.01$; Average is
-only slightly better (0.36 and 0.11); \textbf{Single linkage recovers both
-perfectly} (ARI\,=\,1). It can do so because it merges by nearest neighbours
-and so follows a connected curve, whereas centroid-based methods cannot
-represent a ring around another ring.
-
-\subsection{Comparison Across Dataset Characteristics}
-
-Table~\ref{tab:chars} gives the results on the five datasets of
-Figure~\ref{fig:datasets} (one seed, $n=1000$).
-
-\begin{table}[H]
-\centering
-\caption{Quality on the five characteristic datasets; best in bold.}
+\caption{ARI and Silhouette on the characteristic datasets ($n=1000$, one
+seed); best in bold. On anisotropic blobs all methods score ARI\,=\,1.}
 \label{tab:chars}
-\gentable{characteristics.tex}
+\gentable[0.92\linewidth]{characteristics.tex}
 \end{table}
 
-Beyond the shape findings above: on \textbf{overlapping blobs} ($d/\sigma\approx 2.2$) K-Means is best
-(ARI 0.60) and Ward close behind (0.52), while Average and Single put almost
-everything in one cluster (ARI\,=\,0). On \textbf{varying-size blobs} Ward and
-Average (0.99) edge out K-Means (0.93), whose equal-variance assumption pulls the
-boundary towards the large, diffuse cluster; Single linkage fails (ARI $\approx0$).
+On regular blobs all methods are perfect. (Our anisotropic blobs are only a
+mild shear and stay well separated, so they do not discriminate; see
+Limitations.) On \textbf{two moons} and \textbf{concentric circles}, K-Means
+and Ward cut the plane with a straight boundary (ARI $\le 0.26$ and $\le 0.01$)
+and Average is only slightly better (0.36, 0.11), but \textbf{Single linkage
+recovers both perfectly}: it merges nearest neighbours and so follows a
+connected curve, whereas centroid-based methods cannot represent a ring
+around another ring. On \textbf{overlapping blobs} ($d/\sigma\approx2.2$)
+K-Means is best (0.60) and Ward close (0.52), while Average and Single put
+nearly everything in one cluster (ARI\,=\,0). On \textbf{varying-size blobs}
+Ward and Average (0.99) edge out K-Means (0.93), whose equal-variance
+assumption pulls the boundary toward the large, diffuse cluster; Single fails.
 
 \subsection{Cluster Separation}
 \label{sec:separation}
 
-\begin{figure}[H]
+\begin{figure}[!tbp]
     \centering
-    \includegraphics[width=\textwidth]{../results/figures/separation_comparison.png}
-    \caption{ARI (left) and Silhouette (right) against separation ratio,
-    mean $\pm$ 1 standard deviation over 10 datasets per level. The grey
-    dotted line is the oracle ceiling.}
+    \includegraphics[width=0.9\textwidth]{../results/figures/separation_comparison.png}
+    \caption{ARI (left) and Silhouette (right) against separation ratio, mean
+    $\pm$ 1 standard deviation over 10 datasets per level; the grey dotted line
+    is the oracle ceiling.}
     \label{fig:separation}
 \end{figure}
 
-\begin{table}[H]
+\begin{table}[!tbp]
 \centering
-\caption{Mean ARI over 10 seeds (best in bold). Std is $\sigma$; $d/\sigma$ is
-the separation ratio. The oracle's ARI is 1.000, 0.999, 0.993, 0.956, 0.881,
-0.686, 0.519, 0.387, 0.230, 0.156 at the same levels.}
+\caption{Mean ARI over 10 seeds (best in bold); Std is $\sigma$. The oracle's
+ARI at the same levels is 1.000, 0.999, 0.993, 0.956, 0.881, 0.686, 0.519,
+0.387, 0.230, 0.156.}
 \label{tab:sep-ari}
-\gentable[0.72\linewidth]{separation_ari.tex}
+\gentable[0.6\linewidth]{separation_ari.tex}
 \end{table}
 
-\begin{table}[H]
-\centering
-\caption{Where each method starts to fail (first level, scanning from well
-separated to overlapping).}
-\label{tab:sep-fail}
-\gentable[0.85\linewidth]{separation_thresholds.tex}
-\end{table}
-
-Figure~\ref{fig:sep-examples} shows the data behind these numbers.
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.88\textwidth]{../results/figures/separation_examples.png}
-    \caption{Examples at four overlap levels (rows) with true labels and each
-    method's clustering (columns).}
-    \label{fig:sep-examples}
-\end{figure}
-
-\paragraph{Findings.}
 \begin{itemize}
-    \item \textbf{Single linkage fails first and not gracefully.} It is
-    perfect at $d/\sigma=12$, about 0.96 at 8, and then collapses to ARI
-    $\approx 0$ from $d/\sigma\le 6$, when the clusters are still visibly
-    separate. At $\sigma=1.5$ it returns clusters of size 998, 1 and 1: the
-    random tails of the Gaussians produce isolated points; Single linkage
-    merges the closest pair of clusters each time, so an isolated point is
-    absorbed last, and cutting the tree at $k=3$ peels off the most isolated
-    points instead of splitting the groups.
-    \item \textbf{Average linkage} holds on until $d/\sigma\approx 6$ and fails
-    (relative rule) at 4; from $d/\sigma=2$ downwards it returns one dominant
-    cluster (ARI $\approx0$).
-    \item \textbf{Ward} degrades smoothly and tracks K-Means closely, but is
-    consistently a little lower (relative failure at $d/\sigma=3$).
-    \item \textbf{K-Means stays on the oracle ceiling} at every level
-    (e.g.\ 0.878 vs.\ 0.881 at $d/\sigma=4$, 0.148 vs.\ 0.156 at 1.2). Its
-    absolute ``failure'' at $d/\sigma\approx4$ is therefore a property of the
-    \emph{data}, not of the algorithm: no method can score above the oracle,
-    and the oracle itself falls below 0.9 there. This is expected, since this
-    experiment's data are exactly the equal-variance spherical Gaussians that
-    K-Means assumes; it would not hold for the shapes in Section~\ref{sec:shape}.
-    \item \textbf{Variability:} Average linkage's spread across seeds is much
-    wider than K-Means' (shaded bands), i.e.\ it is also the less
-    \emph{reliable} method near its breaking point.
+    \item \textbf{Single linkage fails first, and abruptly.} It is perfect at
+    $d/\sigma=12$ and 0.96 at 8, then collapses to ARI $\approx0$ from
+    $d/\sigma\le6$ although the clusters are still visibly separate. At
+    $\sigma=1.5$ it returns clusters of size 998, 1 and 1: the random tails of
+    the Gaussians create isolated points, which single linkage merges last, so
+    cutting the tree at $k=3$ peels off outliers instead of splitting the
+    groups.
+    \item \textbf{Average} holds until $d/\sigma\approx6$ and fails
+    (relative rule) at 4; from $d/\sigma=2$ it returns one dominant cluster,
+    and its spread across seeds is much wider than K-Means' (less reliable).
+    \item \textbf{Ward} degrades smoothly, a little below K-Means (relative
+    failure at $d/\sigma=3$).
+    \item \textbf{K-Means stays on the oracle ceiling} at every level (0.878
+    versus 0.881 at $d/\sigma=4$; 0.148 versus 0.156 at 1.2). Its absolute
+    ``failure'' at $d/\sigma\approx4$ is a property of the data, since the
+    oracle also drops below 0.9 there. This is expected: these data are exactly
+    the spherical Gaussians K-Means assumes.
 \end{itemize}
 
 % ==================================================
@@ -386,41 +337,38 @@ Figure~\ref{fig:sep-examples} shows the data behind these numbers.
 \label{sec:discussion}
 % ==================================================
 
-\paragraph{Hypotheses.} H1 and H3 hold for $n\geq 2500$: hierarchical
-runtime grows as $n^2$ and needs an $O(n^2)$ distance matrix, so it cannot be
-run on the largest sizes at all, while K-Means' cost is flat. H1 needs one
-refinement: at small $n$, K-Means is \emph{slower} (0.10\,s vs.\ 0.003--0.03\,s
-at $n=500$--$1000$) because its cost is dominated by restarts, so
-``K-Means is faster'' is a statement about large $n$. H2 holds only for
-Single linkage, the only method whose merge rule follows connected structure.
+\paragraph{Hypotheses.} \textbf{H1} holds for $n\geq2500$, with the
+refinement that at small $n$ K-Means is \emph{slower} (fixed restart and thread
+cost, Section~\ref{sec:kmeans}). \textbf{H3} holds for time with every linkage
+(quadratic or worse, 3\,min for Ward at 40{,}000) and for memory with Ward
+and Average (12\,GB), but not for Single linkage in scikit-learn, whose memory
+is $O(n)$. \textbf{H2} holds only for Single linkage, the only method whose
+merge rule follows connected structure.
 
-\paragraph{The linkage matters more than the family.} Treating
-hierarchical clustering as one method would hide the main finding:
-Single linkage is the best method on non-convex shapes and the worst on
-overlapping or outlier-prone data, whereas Ward behaves like a slightly worse
-K-Means. The choice of linkage matters more than the choice between
-``K-Means'' and ``hierarchical''.
+\paragraph{The linkage matters more than the family.} Single linkage is
+the best method on non-convex shapes and the worst on overlapping or
+outlier-prone data; Ward behaves like a slightly worse K-Means. Treating
+``hierarchical clustering'' as one method would hide this.
 
-\paragraph{The Silhouette Score is not a quality score.} Silhouette and ARI
-disagree twice. On two moons and circles, K-Means scores a \emph{higher}
-Silhouette (0.49, 0.33) than the perfect Single-linkage clustering (0.33,
-0.16), because Silhouette rewards compact, round clusters. On heavily
-overlapping data, Single linkage's Silhouette \emph{rises} to 0.38 and is
-the highest of all methods for $d/\sigma\le1.5$ while its ARI is 0, because a giant cluster plus
-isolated points looks ``well separated'' to the score. Silhouette is useful
-when labels are unavailable, but it encodes the same assumptions as K-Means
-and cannot be used to compare across clustering paradigms on its own.
+\paragraph{The Silhouette Score is not a quality score.} On two moons and
+circles K-Means has a \emph{higher} Silhouette (0.49, 0.33) than the perfect
+Single-linkage clustering (0.33, 0.16), because Silhouette rewards compact,
+round clusters. On heavily overlapping data Single linkage's Silhouette
+\emph{rises} to 0.38 (the highest of all methods for $d/\sigma\le1.5$) while
+its ARI is 0, because one giant cluster plus isolated points looks ``well
+separated''. Silhouette encodes the same assumptions as K-Means and cannot on
+its own compare clustering paradigms.
 
-\paragraph{Practical guidance.}
+\paragraph{Practical guidance.}\nopagebreak
 \begin{center}
 \small
-\begin{tabular}{p{0.38\linewidth}p{0.5\linewidth}}
+\begin{tabular}{p{0.4\linewidth}p{0.48\linewidth}}
 \toprule
 \textbf{Situation} & \textbf{Reasonable choice} \\
 \midrule
 Large $n$ (thousands and up), compact clusters & K-Means \\
-Small $n$, want a full dendrogram or no restarts & Ward (or Average) \\
-Non-convex, clearly separated, little noise & Single linkage \\
+Small $n$ (below $\approx$2{,}500), want a dendrogram & Ward (or Average) \\
+Non-convex, well separated, little noise & Single linkage (even at $\sim10^4$--$10^5$ points: $O(n)$ memory) \\
 Noisy or overlapping clusters & K-Means / Ward; avoid Single \\
 Very different cluster sizes or densities & Ward (K-Means second) \\
 \bottomrule
@@ -430,49 +378,48 @@ Very different cluster sizes or densities & Ward (K-Means second) \\
 \subsection{Limitations}
 
 \begin{itemize}
-    \item \textbf{Synthetic, 2-D data} with $k$ given to every method. Real
-    data are higher-dimensional and $k$ is unknown; distances behave
-    differently in high dimension.
-    \item \textbf{Seeds:} the size, shape and characteristics experiments
-    use one dataset (seed 42); only the separation experiment averages
-    over 10 seeds. Single-seed ARIs, especially on overlapping data, are noisy.
-    \item \textbf{Separation setup:} three equal, spherical clusters, which
-    matches K-Means' assumptions and therefore flatters it; the oracle is also
-    only optimal under that model.
-    \item \textbf{Anisotropic blobs} are not elongated enough to be hard, so
-    they do not yet test K-Means' weakness on stretched clusters.
-    \item \textbf{Timing:} one machine, no warm-up run, K-Means timings
-    are dominated by fixed overhead at these sizes, and memory was calculated
-    rather than measured. Hierarchical methods were not run above 5{,}000
-    points, so ``$\approx n^2$'' is extrapolated from three to four points.
-    \item \textbf{Failure thresholds} (0.9) are conventions; the
-    ordering of methods does not depend on them, but the exact $d/\sigma$ does.
+    \item \textbf{Synthetic, 2-D data} with $k$ given to every method; real data
+    are higher-dimensional and $k$ is unknown.
+    \item \textbf{Seeds:} the size, shape and characteristics experiments use one
+    dataset (seed 42); only the separation experiment averages 10 seeds.
+    \item \textbf{Separation setup} (equal spherical clusters) matches K-Means'
+    assumptions and flatters it; the oracle is only optimal for that model.
+    \item \textbf{Anisotropic blobs} are too mild to test K-Means' weakness on
+    stretched clusters.
+    \item \textbf{Timing:} one Windows machine with 12 logical cores, one
+    sweep. Small-$n$ K-Means timings are dominated by thread-pool cost and
+    varied between our sessions (0.04--0.19\,s at $n\le20{,}000$), so only the
+    orders of magnitude should be trusted there; hierarchical runtimes above
+    $10^4$ points rest on 3 repeats. Results depend on scikit-learn's
+    implementations (e.g.\ Single linkage via a spanning tree), not only on the
+    algorithms. Hierarchical clustering was not run above 40{,}000 points.
+    \item \textbf{Failure thresholds} (0.9) are conventions; the ordering of
+    methods does not depend on them, but the exact $d/\sigma$ does.
 \end{itemize}
 
 % ==================================================
 \section{Conclusion}
 % ==================================================
 
-K-Means and hierarchical clustering are not rivals on a single axis: they
-trade off cost against the structure they can recover. K-Means is the
-efficient, robust default for compact clusters, and on spherical Gaussians
-it matches the best possible score even as the clusters overlap. Hierarchical
-clustering is more flexible, but its quadratic time and memory restrict it to
-moderate $n$, and its quality depends on the linkage: Single linkage uniquely
-recovers non-convex shapes but is brittle to noise and overlap; Ward is a
-stable K-Means substitute; Average sits between. Finally, quality metrics must
-be chosen with care, since Silhouette can reward exactly the clusterings that
-ARI shows to be wrong.
+K-Means and hierarchical clustering trade cost against the structure they can
+recover. K-Means is the efficient, robust default for compact clusters: at
+40{,}000 points it is hundreds of times faster than Ward or Average, needs
+megabytes instead of gigabytes, and on spherical Gaussians matches the best
+possible score even as clusters overlap. Its flat runtime at small $n$ reflects
+fixed overhead and easy data, not sublinear cost; linear growth appears from
+$\approx$40{,}000 points. Hierarchical clustering is more flexible but
+quadratic in time, and Ward and Average also in memory; Single linkage
+uniquely recovers non-convex shapes but is brittle to noise and overlap, Ward
+is a stable K-Means substitute, and Average sits between. Finally, Silhouette
+can reward exactly the clusterings that ARI shows to be wrong.
 
-\paragraph{Future work.} Strengthen the shape study (stronger anisotropy,
-several seeds, noise added to moons and circles); add density-based
-(DBSCAN) and spectral clustering, which target the shapes where K-Means
-fails; measure memory directly and try hierarchical clustering above
-5{,}000 points; and test higher dimensions and unknown $k$.
+\paragraph{Future work.} Stronger anisotropy and several seeds for the shape
+study; noise on moons and circles; density-based (DBSCAN) and spectral
+clustering; higher dimensions and unknown $k$; hierarchical clustering above
+40{,}000 points with a memory-lean implementation; and profiling K-Means'
+fixed cost directly.
 
-% ==================================================
 \section*{Group Contributions}
-% ==================================================
 
 \begin{itemize}
     \item \textbf{Fay Lee:} Part 1 -- shared experiment harness
@@ -484,21 +431,20 @@ fails; measure memory directly and try hierarchical clustering above
     and plots, report assembly (introduction, hypotheses, discussion,
     conclusion), README and \texttt{results/} organization.
 \end{itemize}
-
 \noindent\textit{[Group: please confirm or edit this section before submission.]}
 
-% ==================================================
 \section*{Use of Generative AI}
-% ==================================================
 
 An AI coding assistant (Anthropic's Claude, via Claude Code) was used to
-implement the separation experiment and its oracle baseline, to generate the
-report tables from the result files, and to draft this report and the
-presentation slides from the experimental results. All numbers in this
-document are read directly from the result CSVs produced by the code in this
+implement the separation experiment and its oracle baseline, the extended size
+experiment (sizes up to 40{,}000), the memory measurements and the K-Means
+overhead control, to generate the report tables from the result files, and to
+draft and shorten this report and the presentation slides. All numbers in
+this document come from the result CSVs produced by the code in this
 repository. \textit{[Group: describe how the draft was reviewed and what was
 rewritten before submission, as the course requires.]}
 
+\clearpage
 \bibliographystyle{plain}
 \bibliography{references}
 

@@ -44,10 +44,23 @@ Gaussian blob datasets are generated with increasing sample sizes:
 - 5,000
 - 10,000
 - 20,000
+- 40,000
 
-All algorithms are evaluated where computationally feasible. Hierarchical clustering is capped at smaller dataset sizes due to its memory requirements.
+All four methods run at every size. 40,000 is the largest size attempted for
+hierarchical clustering: Ward and Average build a 6.4 GB condensed distance
+matrix there (12 GB peak), and the Ward fit takes about 3 minutes. Hierarchical
+fits at 20,000+ points use 3 repeats instead of 5.
 
-Runtime and clustering quality are compared against the number of samples using logarithmic visualizations.
+Two supporting experiments accompany it:
+
+- **Peak memory** (`run_memory_experiments.py`): each fit runs in a fresh
+  process and its extra peak working set is recorded.
+- **K-Means overhead** (`run_kmeans_overhead_experiment.py`): K-Means from 30 to
+  1,000,000 points with the default OpenMP thread pool and with one thread,
+  plus Lloyd iterations per restart. It explains why K-Means' runtime is flat
+  at small n.
+
+Runtime, memory and clustering quality are compared against the number of samples using logarithmic visualizations.
 
 ### 2. Cluster Shape
 
@@ -88,13 +101,24 @@ All numbers below come from the CSV files in `results/tables/`. See
 
 ### Dataset Size
 
-K-Means runtime is essentially flat from 500 to 20,000 points (~0.1 s, dominated
-by the fixed cost of its 10 restarts). Hierarchical runtime grows roughly as
-n² (fitted exponents 1.9 to 2.1): at 5,000 points K-Means takes 0.13 s versus
-0.70 s (Ward) and 0.80 s (Average). Below ~1,000 points the hierarchical
-methods are actually faster. All methods reach ARI = 1 on these easy blobs, so
-size affects cost, not quality. Hierarchical clustering is capped at 5,000
-points (its distance matrix is ~100 MB there, ~1.6 GB at 20,000).
+At 40,000 points K-Means takes 0.27 s and 4 MB, versus 180 s / 12 GB (Ward),
+208 s / 12 GB (Average) and 14.5 s / 3 MB (Single). Ward and Average runtime
+fits n^2.4 (Single: n^2.0); their memory is exactly 2x the condensed distance
+matrix. Single linkage needs only O(n) memory in scikit-learn (it uses a
+minimum spanning tree) but is still quadratic in time. Below ~1,000 points the
+hierarchical methods are faster than K-Means. All methods reach ARI = 1 on
+these easy blobs, so size affects cost, not quality.
+
+K-Means runtime looks flat from 500 to 20,000 points (~0.1 s) for three
+reasons, shown by `kmeans_overhead.csv`: (1) on well-separated blobs every
+restart converges in only 2 Lloyd iterations; (2) the default multithreaded fit
+has a fixed cost of ~0.1 s (105 ms for 30 points, versus 9 ms on one thread);
+(3) the real per-point cost is only ~2.7 microseconds, so it reaches the fixed
+cost near n = 35,000. Linear growth is visible above ~40,000 points (2.5 s at
+1,000,000).
+
+Timings come from one machine and one sweep; small-n K-Means timings vary
+between sessions (0.04-0.19 s).
 
 ### Cluster Shape
 
@@ -155,12 +179,15 @@ csi4103_Final-Project/
 │   │   ├── dataset_overview.png
 │   │   ├── runtime_vs_size.png
 │   │   ├── quality_vs_size.png
+│   │   ├── size_scaling_extended.png runtime, memory, K-Means overhead (report Fig. 1)
 │   │   ├── cluster_shape_comparison.png
 │   │   ├── separation_comparison.png
 │   │   └── separation_examples.png
 │   └── tables/
 │       ├── clustering_results.csv    dataset characteristics
 │       ├── dataset_size_results.csv
+│       ├── dataset_size_memory.csv   measured peak memory per (method, n)
+│       ├── kmeans_overhead.csv       K-Means: default vs. 1 thread, to 1M points
 │       ├── cluster_shape_results.csv
 │       ├── separation_results.csv    raw: one row per (sigma, seed, method)
 │       ├── separation_summary.csv    mean / std per (sigma, method)
@@ -177,6 +204,9 @@ csi4103_Final-Project/
     ├── run_experiments.py            dataset characteristics + dataset size
     ├── run_size_experiments.py       dataset size only
     ├── plot_size_results.py
+    ├── run_memory_experiments.py     peak memory of each fit (one subprocess each)
+    ├── run_kmeans_overhead_experiment.py
+    ├── plot_large_size_results.py    3-panel figure for the report
     ├── run_shape_experiments.py
     ├── run_separation_experiments.py
     ├── plot_separation_results.py
@@ -224,10 +254,13 @@ Dataset characteristics (and dataset size):
 python src/run_experiments.py
 ```
 
-Dataset size only:
+Dataset size only (takes roughly 25 minutes: the 40,000-point hierarchical fits
+dominate; run it on its own, since concurrent runs distort the timings):
 
 ```bash
 python src/run_size_experiments.py
+python src/run_memory_experiments.py          # about 10 minutes, needs ~13 GB free RAM
+python src/run_kmeans_overhead_experiment.py  # about 2 minutes
 ```
 
 Cluster shape:
@@ -254,6 +287,7 @@ levels x 10 seeds and takes about a minute.
 
 ```bash
 python src/plot_size_results.py
+python src/plot_large_size_results.py
 python src/plot_separation_results.py
 ```
 
