@@ -56,7 +56,7 @@ Two supporting experiments accompany it:
 - **Peak memory** (`run_memory_experiments.py`): each fit runs in a fresh
   process and its extra peak working set is recorded.
 - **K-Means overhead** (`run_kmeans_overhead_experiment.py`): K-Means from 30 to
-  1,000,000 points with the default OpenMP thread pool and with one thread,
+  50,000,000 points with the default OpenMP thread pool and with one thread,
   plus Lloyd iterations per restart. It explains why K-Means' runtime is flat
   at small n.
 
@@ -114,8 +114,11 @@ reasons, shown by `kmeans_overhead.csv`: (1) on well-separated blobs every
 restart converges in only 2 Lloyd iterations; (2) the default multithreaded fit
 has a fixed cost of ~0.1 s (105 ms for 30 points, versus 9 ms on one thread);
 (3) the real per-point cost is only ~2.7 microseconds, so it reaches the fixed
-cost near n = 35,000. Linear growth is visible above ~40,000 points (2.5 s at
-1,000,000).
+cost near n = 35,000. Linear growth is visible above ~40,000 points and runtime rises at
+every size tested: 2.5 s at 1M, 15.7 s at 10M, 41.6 s at 20M and 135 s at 50M
+points (log-log slope 1.04 above 1M). Per-point cost is 1.5-1.8 microseconds
+at 2M-10M but 2.1-3.6 at 20M+; we did not investigate why, and the 20M
+one-thread value (73 s) looks like an outlier that was not repeated.
 
 Timings come from one machine and one sweep; small-n K-Means timings vary
 between sessions (0.04-0.19 s).
@@ -187,7 +190,7 @@ csi4103_Final-Project/
 │       ├── clustering_results.csv    dataset characteristics
 │       ├── dataset_size_results.csv
 │       ├── dataset_size_memory.csv   measured peak memory per (method, n)
-│       ├── kmeans_overhead.csv       K-Means: default vs. 1 thread, to 1M points
+│       ├── kmeans_overhead.csv       K-Means: default vs. 1 thread, to 50M points
 │       ├── cluster_shape_results.csv
 │       ├── separation_results.csv    raw: one row per (sigma, seed, method)
 │       ├── separation_summary.csv    mean / std per (sigma, method)
@@ -260,7 +263,7 @@ dominate; run it on its own, since concurrent runs distort the timings):
 ```bash
 python src/run_size_experiments.py
 python src/run_memory_experiments.py          # about 10 minutes, needs ~13 GB free RAM
-python src/run_kmeans_overhead_experiment.py  # about 2 minutes
+python src/run_kmeans_overhead_experiment.py  # ~2 min to 1M, ~25 more to 50M (skips sizes already in the CSV)
 ```
 
 Cluster shape:

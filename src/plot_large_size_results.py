@@ -5,7 +5,7 @@ One three-panel figure for the extended dataset-size experiment:
     (a) runtime vs. n for all four methods (log-log)
     (b) peak extra memory vs. n (log-log), measured per fit
     (c) K-Means runtime vs. n with the default thread pool and with one
-        thread, up to 1,000,000 points, and the fixed cost estimated from a
+        thread, up to 50,000,000 points, and the fixed cost estimated from a
         30-point dataset
 
 Reads   results/tables/dataset_size_results.csv
@@ -114,7 +114,7 @@ def main():
             fontsize=8, color=MUTED, va="top")
     ax.legend(loc="upper left", fontsize=8, frameon=False)
     style_axes(ax, "Number of points n", "Runtime (s)",
-               "(c) K-Means to 1,000,000 points")
+               "(c) K-Means to 50,000,000 points")
 
     fig.tight_layout()
     out = FIGURES_DIR / "size_scaling_extended.png"

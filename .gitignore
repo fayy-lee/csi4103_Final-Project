@@ -22,6 +22,7 @@ Thumbs.db
 # Generated data
 data/*.csv
 data/*.npy
+slides/build_slides.py
 
 # Note: results/figures and results/tables ARE tracked on purpose, so the
 # report (report/main.tex) and slides (slides/) build without re-running
