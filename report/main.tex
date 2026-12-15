@@ -56,7 +56,7 @@
     Code and data: \href{https://github.com/fayy-lee/csi4103_Final-Project}{github.com/fayy-lee/csi4103\_Final-Project}
 }
 
-\date{December 2026}
+\date{December 18, 2026}
 
 \begin{document}
 
@@ -128,7 +128,7 @@ seeding \cite{arthur2007}, \texttt{n\_init=10} restarts and at most 300
 iterations. Hierarchical clustering uses \texttt{AgglomerativeClustering}
 with Euclidean distance and Ward, Average or Single linkage. Every method is
 given the true number of clusters $k$, so we measure how well each method
-\emph{finds} structure, not how well it guesses $k$. All data use a fixed seed
+\emph{finds} structure, not how well it guesses $k$. Except where noted, all data use a fixed seed
 (42) and one harness (\texttt{common.py}) measures every (dataset, algorithm)
 pair the same way. Metrics:
 
@@ -445,7 +445,21 @@ fixed cost directly.
     conclusion), README and \texttt{results/} organization.
 \end{itemize}
 
+% ==================================================
+\section*{Use of Generative AI}
+% ==================================================
+
+An AI coding assistant (Anthropic's Claude, via Claude Code) was used to
+implement the separation experiment and its oracle baseline, to generate the
+report tables from the result files, and to draft portions of this report and
+the presentation slides from the experimental results. Group members reviewed
+and revised the generated material, checked the interpretation of the findings,
+and are responsible for the report's claims. All numerical results in this
+document come from the result CSVs produced by the experiment code in this
+repository.
+
 \clearpage
+
 \bibliographystyle{plain}
 \bibliography{references}
 
